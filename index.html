@@ -7,7 +7,34 @@ const stepIndex={C:0,D:1,E:2,F:3,G:4,A:5,B:6};function xml(s){let doc=new DOMPar
 function midi(buf){let a=new DataView(buf),p=0;const u8=()=>a.getUint8(p++),u16=()=>{let x=a.getUint16(p);p+=2;return x},u32=()=>{let x=a.getUint32(p);p+=4;return x},str=n=>{let s='';while(n--)s+=String.fromCharCode(u8());return s},vlq=()=>{let x=0,v;do{v=u8();x=(x<<7)|(v&127)}while(v&128);return x};if(str(4)!=='MThd')throw Error('Invalid MIDI header');let h=u32(),format=u16(),count=u16(),division=u16();p=8+h;if(division&0x8000)throw Error('SMPTE MIDI timing not supported');let raw=[],tempos=[{t:0,us:500000}];for(let tr=0;tr<count;tr++){if(str(4)!=='MTrk')throw Error('Invalid MIDI track');let end=p+u32(),tick=0,run=0,on=new Map();while(p<end){tick+=vlq();let b=u8();if(b<128){p--;b=run}else run=b;if(b===255){let typ=u8(),len=vlq();if(typ===81&&len===3)tempos.push({t:tick,us:(u8()<<16)|(u8()<<8)|u8()});else p+=len}else if(b===240||b===247)p+=vlq();else{let cmd=b&240,ch=b&15,n=u8(),v=cmd===192||cmd===208?0:u8(),key=ch+':'+n;if(cmd===144&&v>0)on.set(key,tick);else if(cmd===128||(cmd===144&&v===0)){if(on.has(key)){raw.push({n,from:on.get(key),to:tick});on.delete(key)}}}}p=end}tempos.sort((a,b)=>a.t-b.t);function sec(t){let time=0,prev=0,us=500000;for(let e of tempos){if(e.t>t)break;time+=(e.t-prev)*us/division/1e6;prev=e.t;us=e.us}return time+(t-prev)*us/division/1e6}let out=raw.map(x=>({n:x.n,t:sec(x.from),d:Math.max(.08,sec(x.to)-sec(x.from)),staff:x.n<60?2:1})).sort((a,b)=>a.t-b.t||a.n-b.n);baseTempo=120;return {out,max:out.reduce((m,x)=>Math.max(m,x.t+x.d),0)}}
 function unzipMXL(buf){if(!window.fflate)throw Error('ZIP library did not load. Check internet and refresh Safari.');let files=fflate.unzipSync(new Uint8Array(buf)),decoder=new TextDecoder('utf-8'),manifest=files['META-INF/container.xml'],path;if(manifest){let doc=new DOMParser().parseFromString(decoder.decode(manifest),'application/xml');path=doc.getElementsByTagName('rootfile')[0]?.getAttribute('full-path')}if(!path||!files[path])path=Object.keys(files).find(k=>/\.(musicxml|xml)$/i.test(k)&&!k.startsWith('META-INF/'));if(!path||!files[path])throw Error('No MusicXML score inside .mxl');return decoder.decode(files[path])}
 function svgEl(tag,attrs,parent,text){let e=document.createElementNS(NS,tag);Object.entries(attrs||{}).forEach(([k,v])=>e.setAttribute(k,v));if(text!==undefined)e.textContent=text;parent.append(e);return e}
-function diatonicFromMidi(n){let names=[0,0,1,1,2,3,3,4,4,5,5,6];return (Math.floor(n/12)-1)*7+names[n%12]}function draw(){let box=$('score');box.replaceChildren();let groups=[],lastT=-1;for(let i=0;i<notes.length;i++){let n=notes[i];if(n.t>lastT+.0001){groups.push({t:n.t,ids:[]});lastT=n.t}groups[groups.length-1].ids.push(i)}let perRow=9,rows=Math.ceil(groups.length/perRow),rowH=240,svg=svgEl('svg',{viewBox:`0 0 1000 ${rows*rowH+30}`,'aria-label':'Grand staff with treble and bass clefs'},box);for(let row=0;row<rows;row++){let top=32+row*rowH,bass=top+104;for(let yy of [top,bass])for(let j=0;j<5;j++)svgEl('line',{x1:35,x2:960,y1:yy+j*13,y2:yy+j*13,stroke:'#555','stroke-width':1},svg);svgEl('line',{x1:35,x2:35,y1:top,y2:bass+52,stroke:'#222','stroke-width':2},svg);svgEl('text',{x:40,y:top+41,'font-size':43,fill:'#222'},svg,'𝄞');svgEl('text',{x:40,y:bass+35,'font-size':40,fill:'#222'},svg,'𝄢');svgEl('text',{x:12,y:top+88,'font-size':63,fill:'#333'},svg,'{');for(let col=0;col<perRow;col++){let g=groups[row*perRow+col];if(!g)break;let x=110+col*94;for(let i of g.ids){let n=notes[i],st=n.staff===2?2:1,y0=st===1?top:bass,reference=st===1?4*7+2:2*7+4; // treble bottom E4, bass bottom G2
+function diatonicFromMidi(n){let names=[0,0,1,1,2,3,3,4,4,5,5,6];return (Math.floor(n/12)-1)*7+names[n%12]}function draw(){let box=$('score');box.replaceChildren();let groups=[],lastT=-1;for(let i=0;i<notes.length;i++){let n=notes[i];if(n.t>lastT+.0001){groups.push({t:n.t,ids:[]});lastT=n.t}groups[groups.length-1].ids.push(i)}let perRow=9,rows=Math.ceil(groups.length/perRow),rowH=240,svg=svgEl('svg',{viewBox:`0 0 1000 ${rows*rowH+30}`,'aria-label':'Grand staff with treble and bass clefs'},box);for(let row=0;row<rows;row++){let top=32+row*rowH,bass=top+104;for(let yy of [top,bass])for(let j=0;j<5;j++)svgEl('line',{x1:35,x2:960,y1:yy+j*13,y2:yy+j*13,stroke:'#555','stroke-width':1},svg);svgEl('line',{x1:35,x2:35,y1:top,y2:bass+52,stroke:'#222','stroke-width':2},svg);svgEl('text',{x:40,y:top+41,'font-size':43,fill:'#222'},svg,'𝄞');// Draw the bass clef directly using SVG.
+// This avoids missing music-font characters on iPad Safari.
+
+const bassClef = svgEl('g', {
+    transform: `translate(40 ${bass})`
+}, svg);
+
+svgEl('path', {
+    d: 'M 13 8 C 1 -1, -3 16, 7 19 C 17 22, 24 12, 19 5 C 31 20, 18 39, 2 47',
+    fill: 'none',
+    stroke: '#222',
+    'stroke-width': 3.5,
+    'stroke-linecap': 'round'
+}, bassClef);
+
+svgEl('circle', {
+    cx: 28,
+    cy: 15,
+    r: 3.5,
+    fill: '#222'
+}, bassClef);
+
+svgEl('circle', {
+    cx: 28,
+    cy: 29,
+    r: 3.5,
+    fill: '#222'
+}, bassClef);svgEl('text',{x:12,y:top+88,'font-size':63,fill:'#333'},svg,'{');for(let col=0;col<perRow;col++){let g=groups[row*perRow+col];if(!g)break;let x=110+col*94;for(let i of g.ids){let n=notes[i],st=n.staff===2?2:1,y0=st===1?top:bass,reference=st===1?4*7+2:2*7+4; // treble bottom E4, bass bottom G2
 let dia=n.diatonic??diatonicFromMidi(n.n),yy=y0+52-(dia-reference)*6.5;let topLimit=y0-35,bottomLimit=y0+87;for(let ly=y0+65;ly<=yy+1&&ly<=bottomLimit;ly+=13)svgEl('line',{x1:x-15,x2:x+15,y1:ly,y2:ly,stroke:'#333'},svg);for(let ly=y0-13;ly>=yy-1&&ly>=topLimit;ly-=13)svgEl('line',{x1:x-15,x2:x+15,y1:ly,y2:ly,stroke:'#333'},svg);svgEl('ellipse',{id:'note'+i,cx:x,cy:yy,rx:10,ry:7,fill:'#222',transform:`rotate(-16 ${x} ${yy})`},svg);svgEl('line',{x1:x+9,x2:x+9,y1:yy,x2:x+9,y2:yy-30,stroke:'#222','stroke-width':2},svg);if(n.alter)svgEl('text',{x:x-25,y:yy+6,'font-size':20,fill:'#222'},svg,n.alter>0?'♯':'♭')}}}}
 function update(){let current=[];for(let i=0;i<notes.length;i++)if(notes[i].t<=pos&&pos<notes[i].t+notes[i].d)current.push(i);let pitches=new Set(current.map(i=>notes[i].n));for(let [n,e] of keys)e.classList.toggle('active',pitches.has(n));document.querySelectorAll('.playing').forEach(e=>e.classList.remove('playing'));current.forEach(i=>$('note'+i)?.classList.add('playing'));if(current.length&&current[0]!==lastIndex){lastIndex=current[0];let el=$('note'+current[0]);if(el){let r=el.getBoundingClientRect(),s=$('score').getBoundingClientRect();if(r.top<s.top+40||r.bottom>s.bottom-40)$('score').scrollTo({top:Math.max(0,$('score').scrollTop+r.top-s.top-100),behavior:'smooth'})}}}
 function stop(){playing=false;clearInterval(timer);timer=null;pos=0;lastIndex=-1;update()}function tick(){let now=performance.now();if(playing){let prev=pos,rate=Math.max(20,Math.min(300,+$('tempo').value||baseTempo))/baseTempo;pos+=Math.min(.2,(now-last)/1000)*rate;for(let x of notes)if(x.t>prev&&x.t<=pos)sound(x.n,Math.min(.6,x.d/rate));update();if(pos>=length){stop();say('Playback finished')}}last=now}
